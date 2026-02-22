@@ -1,0 +1,23 @@
+import Redis from 'ioredis';
+import { config } from './index';
+
+export const redis = new Redis({
+    host: config.redis.host,
+    port: config.redis.port,
+    password: config.redis.password,
+    retryStrategy: (times) => {
+        const delay = Math.min(times * 50, 2000);
+        return delay;
+    },
+    maxRetriesPerRequest: 3,
+});
+
+redis.on('connect', () => {
+    console.info('✅ Redis connected');
+});
+
+redis.on('error', (err) => {
+    console.error('❌ Redis error:', err);
+});
+
+export default redis;

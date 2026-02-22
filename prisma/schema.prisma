@@ -1,0 +1,136 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─── 사용자 ──────────────────────────────────────────────────────────────────
+model User {
+  id           String    @id @default(uuid())
+  email        String    @unique
+  password     String    // bcrypt 해시
+  nickname     String    @unique
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  account      Account?
+  priceAlerts  PriceAlert[]
+
+  @@map("users")
+}
+
+// ─── 모의 계좌 ───────────────────────────────────────────────────────────────
+model Account {
+  id           String    @id @default(uuid())
+  userId       String    @unique
+  // KRW 잔고: 소수점 오차 방지를 위해 정수(원 단위)로 저장
+  balance      BigInt    @default(10000000) // 초기 지급 1000만원
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  holdings     Holding[]
+  orders       Order[]
+  transactions Transaction[]
+
+  @@map("accounts")
+}
+
+// ─── 보유 코인 ───────────────────────────────────────────────────────────────
+model Holding {
+  id           String    @id @default(uuid())
+  accountId    String
+  symbol       String    // 예: "BTC", "ETH"
+  // 수량: 소수점 8자리까지 지원 (Decimal 타입)
+  quantity     Decimal   @db.Decimal(20, 8)
+  avgBuyPrice  Decimal   @db.Decimal(20, 2) // 평균 매수가
+  updatedAt    DateTime  @updatedAt
+
+  account      Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, symbol]) // 계좌당 코인별 1개 레코드
+  @@index([accountId])
+  @@map("holdings")
+}
+
+// ─── 주문 ────────────────────────────────────────────────────────────────────
+model Order {
+  id           String      @id @default(uuid())
+  accountId    String
+  symbol       String
+  type         OrderType   // BUY | SELL
+  status       OrderStatus @default(PENDING)
+  quantity     Decimal     @db.Decimal(20, 8)
+  price        Decimal     @db.Decimal(20, 2) // 주문 시점 가격
+  totalAmount  Decimal     @db.Decimal(20, 2) // 총 거래 금액
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  account      Account     @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  transaction  Transaction?
+
+  @@index([accountId])
+  @@index([symbol])
+  @@index([createdAt])
+  @@map("orders")
+}
+
+// ─── 거래 내역 ───────────────────────────────────────────────────────────────
+model Transaction {
+  id           String    @id @default(uuid())
+  accountId    String
+  orderId      String    @unique
+  symbol       String
+  type         OrderType
+  quantity     Decimal   @db.Decimal(20, 8)
+  price        Decimal   @db.Decimal(20, 2)
+  totalAmount  Decimal   @db.Decimal(20, 2)
+  createdAt    DateTime  @default(now())
+
+  account      Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  order        Order     @relation(fields: [orderId], references: [id])
+
+  @@index([accountId])
+  @@index([createdAt])
+  @@map("transactions")
+}
+
+// ─── 가격 알림 ───────────────────────────────────────────────────────────────
+model PriceAlert {
+  id           String          @id @default(uuid())
+  userId       String
+  symbol       String
+  targetPrice  Decimal         @db.Decimal(20, 2)
+  condition    AlertCondition  // ABOVE | BELOW
+  isActive     Boolean         @default(true)
+  triggeredAt  DateTime?
+  createdAt    DateTime        @default(now())
+
+  user         User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([symbol, isActive])
+  @@map("price_alerts")
+}
+
+// ─── Enum ────────────────────────────────────────────────────────────────────
+enum OrderType {
+  BUY
+  SELL
+}
+
+enum OrderStatus {
+  PENDING    // 처리 중
+  FILLED     // 체결 완료
+  CANCELLED  // 취소됨
+}
+
+enum AlertCondition {
+  ABOVE  // 목표가 이상
+  BELOW  // 목표가 이하
+}
